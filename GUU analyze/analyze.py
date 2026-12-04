@@ -1,57 +1,59 @@
+"""Анализ очищенных данных: цены по категориям, скидки, топ брендов."""
+import sys
+
 import pandas as pd
-import os
 
-# Загружаем обработанные данные
-df = pd.read_csv("data/clean_products.csv")
+from common import CLEAN_CSV, REPORTS_DIR, ensure_dirs, read_csv_safe
 
-# Средняя цена по категориям
-category_prices = (
-    df.groupby("category")["price"]
-    .mean()
-    .round(2)
-    .reset_index()
-)
+REQUIRED = ["category", "price", "brand"]
 
-category_prices.columns = [
-    "category", "average_price"
-]
 
-# Доля товаров со скидкой
-discount_share = (
-    (df["discount"] > 0).mean() * 100
-)
+def main():
+    df = read_csv_safe(CLEAN_CSV)
+    if df is None:
+        print(
+            f"Нет данных для анализа: {CLEAN_CSV.name} отсутствует или пуст.\n"
+            "Сначала выполните: python scrape.py"
+        )
+        return 1
 
-# Топ-5 брендов
-top_brands = (
-    df["brand"]
-    .value_counts()
-    .head(5)
-    .reset_index()
-)
+    missing = [c for c in REQUIRED if c not in df.columns]
+    if missing:
+        print("В файле нет нужных столбцов:", ", ".join(missing))
+        return 1
 
-top_brands.columns = ["brand", "products_count"]
+    df["price"] = pd.to_numeric(df["price"], errors="coerce")
+    df = df.dropna(subset=["price"])
+    if "discount" not in df.columns:
+        df["discount"] = 0
+    df["discount"] = pd.to_numeric(df["discount"], errors="coerce").fillna(0)
 
-# Сохранение результатов
-os.makedirs("reports", exist_ok=True)
+    category_prices = (
+        df.groupby("category")["price"].mean().round(2).reset_index()
+    )
+    category_prices.columns = ["category", "average_price"]
 
-category_prices.to_csv(
-    "reports/category_prices.csv",
-    index=False,
-    encoding="utf-8-sig"
-)
+    discount_share = (df["discount"] > 0).mean() * 100
 
-top_brands.to_csv(
-    "reports/brand_top.csv",
-    index=False,
-    encoding="utf-8-sig"
-)
+    top_brands = df["brand"].value_counts().head(5).reset_index()
+    top_brands.columns = ["brand", "products_count"]
 
-print("Средняя цена по категориям:")
-print(category_prices)
+    ensure_dirs()
+    category_prices.to_csv(
+        REPORTS_DIR / "category_prices.csv", index=False, encoding="utf-8-sig"
+    )
+    top_brands.to_csv(
+        REPORTS_DIR / "brand_top.csv", index=False, encoding="utf-8-sig"
+    )
 
-print("\nДоля товаров со скидкой:")
-print(round(discount_share, 2), "%")
+    print("Средняя цена по категориям:")
+    print(category_prices.to_string(index=False))
+    print("\nДоля товаров со скидкой:")
+    print(round(discount_share, 2), "%")
+    print("\nТоп-5 брендов:")
+    print(top_brands.to_string(index=False))
+    return 0
 
-print("\nТоп-5 брендов:")
-print(top_brands)
-```
+
+if __name__ == "__main__":
+    sys.exit(main())
